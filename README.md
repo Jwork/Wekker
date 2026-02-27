@@ -2,9 +2,9 @@
 
 An ESP32-powered desk clock with a 3.97" e-paper display that shows the current time, date, and upcoming calendar events. It syncs with up to 3 iCal calendars over WiFi, plays gentle buzzer reminders before meetings, and is fully configurable via a web interface.
 
-![Board: LOLIN D32 Pro](https://img.shields.io/badge/board-LOLIN_D32_Pro-blue)
+![Board: LOLIN D32 Pro v2](https://img.shields.io/badge/board-LOLIN_D32_Pro-v2-blue)
 ![Framework: Arduino](https://img.shields.io/badge/framework-Arduino-green)
-![Display: E-Paper 3.97"](https://img.shields.io/badge/display-E--Paper_3.97%22-black)
+![Display: Waveshare 3.97 EPD"](https://img.shields.io/badge/display-Waveshare%203.97%20EPD%22-black)
 
 ## Features
 
@@ -171,4 +171,8 @@ Use the **Preview** button in the web interface to hear each tune before choosin
 
 ## License
 
-This is a personal project. Feel free to use it as inspiration for your own builds.
+This project is licensed under the **Creative Commons Attribution-NonCommercial 4.0 International (CC BY-NC 4.0)** license. See [LICENSE](LICENSE) for full details.
+
+- **Attribution required** — Give credit to the original author (Joost Kok) and link to this repository.
+- **Non-commercial use only** — You may not sell, license for profit, or incorporate this project into a commercial product without express written permission from the author.
+- **Adaptations welcome** — You are free to remix, modify, and build upon this project for non-commercial purposes.
