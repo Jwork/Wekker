@@ -30,4 +30,10 @@ extern const int daylightOffset_sec;
 // Buzzer
 #define BUZZER_PIN 32
 
+// Navigation Buttons (active-LOW with INPUT_PULLUP)
+#define BTN_UP_PIN     21  // GPIO 21 - Scroll Up
+#define BTN_DOWN_PIN   5   // GPIO 5 - Scroll Down
+#define BTN_CENTER_PIN 4   // GPIO 4 - Menu / Select
+#define BTN_DEBOUNCE_MS 50 // Debounce delay in ms
+
 #endif
