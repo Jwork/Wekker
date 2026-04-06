@@ -105,14 +105,11 @@ void DisplayDriver::updateBootStatus(String text) {
 
 void DisplayDriver::displayFullUpdate() {
     Serial.println("Performing full display update...");
-    struct tm timeinfo;
-    if(!getLocalTime(&timeinfo)){
-        Serial.println("Failed to get time for full update.");
-        return;
-    }
-    
     time_t now;
     time(&now);
+    struct tm timeinfo;
+    gmtime_r(&now, &timeinfo);  // falls back to epoch 0 (00:00) if not yet synced
+    localtime_r(&now, &timeinfo);
 
     epd.setFullWindow();
     epd.firstPage();
@@ -126,10 +123,10 @@ void DisplayDriver::displayFullUpdate() {
 }
 
 void DisplayDriver::displayPartialUpdate() {
+    time_t now;
+    time(&now);
     struct tm timeinfo;
-    if(!getLocalTime(&timeinfo)){
-        return;
-    }
+    localtime_r(&now, &timeinfo);
 
     if (timeinfo.tm_min == this->previousMinute) {
         return; // No change

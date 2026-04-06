@@ -17,10 +17,10 @@ CalendarManager::CalendarManager() {
 void CalendarManager::init() {
     if(psramFound()){
         Serial.printf("PSRAM Found! Total: %d bytes, Free: %d bytes\n", ESP.getPsramSize(), ESP.getFreePsram());
-        events = (CalendarEvent*)ps_malloc(MAX_EVENTS * sizeof(CalendarEvent));
+        events = (CalendarEvent*)ps_malloc(MAX_CAL_EVENTS * sizeof(CalendarEvent));
     } else {
         Serial.println("No PSRAM found - using regular RAM for events");
-        events = (CalendarEvent*)malloc(MAX_EVENTS * sizeof(CalendarEvent));
+        events = (CalendarEvent*)malloc(MAX_CAL_EVENTS * sizeof(CalendarEvent));
     }
     
     if(!events) {
@@ -29,7 +29,7 @@ void CalendarManager::init() {
     }
     
     // Initialize objects
-    for (int i = 0; i < MAX_EVENTS; i++) {
+    for (int i = 0; i < MAX_CAL_EVENTS; i++) {
         new (&events[i]) CalendarEvent();
     }
 }
@@ -69,16 +69,24 @@ time_t CalendarManager::parseICalDateTime(const String& dtString) {
     tm.tm_sec = atoi(buf);
   }
   
-  if (isUTC) {
-    tm.tm_isdst = 0;
-  } else {
-    tm.tm_isdst = -1;
-  }
-  
+  tm.tm_isdst = -1;
   time_t result = mktime(&tm);
+
   if (isUTC) {
-    result -= gmtOffset_sec;
+    // mktime() treated the UTC fields as local time, so result is off by the TZ offset.
+    // Correct by computing the offset: mktime(local_now) - mktime(utc_now).
+    // This gives the seconds-east offset at the current moment (correct for events
+    // within the displayed window which spans at most a few weeks).
+    time_t now_t = time(nullptr);
+    struct tm ltm = {}, utm = {};
+    localtime_r(&now_t, &ltm);
+    gmtime_r(&now_t, &utm);
+    ltm.tm_isdst = -1;
+    utm.tm_isdst = -1;
+    int32_t tzOffset = (int32_t)(mktime(&ltm) - mktime(&utm));
+    result += tzOffset;
   }
+
   return result;
 }
 
@@ -121,7 +129,7 @@ void CalendarManager::syncCalendar(bool showProgress) {
 }
 
 void CalendarManager::addEvent(String summary, String calName, bool isAllDay, time_t start) {
-    if (eventCount < MAX_EVENTS) {
+    if (eventCount < MAX_CAL_EVENTS) {
       CalendarEvent event;
       event.summary = summary;
       event.calendarName = calName;
@@ -131,7 +139,7 @@ void CalendarManager::addEvent(String summary, String calName, bool isAllDay, ti
     } else {
       int furthestEventIdx = -1;
       time_t furthestTime = 0;
-      for (int i = 0; i < MAX_EVENTS; i++) {
+      for (int i = 0; i < MAX_CAL_EVENTS; i++) {
         if (events[i].startTimestamp > furthestTime) {
           furthestTime = events[i].startTimestamp;
           furthestEventIdx = i;
@@ -243,8 +251,11 @@ bool CalendarManager::fetchICalFeed(const String& url, const String& fallbackNam
       
       time_t now;
       time(&now);
-      time_t windowStart = now - 7200;
-      time_t windowEnd = now + (30 * 24 * 3600);
+      // If clock isn't synced yet (before year 2020), accept all events rather than
+      // filtering against a bogus epoch window.
+      bool timeValid = (now > 1577836800UL); // Jan 1 2020
+      time_t windowStart = timeValid ? now - 7200          : 0;
+      time_t windowEnd   = timeValid ? now + (30 * 24 * 3600) : 0x7FFFFFFFL;
       
       int eventStart = 0;
       while ((eventStart = payload.indexOf("BEGIN:VEVENT", eventStart)) != -1) {

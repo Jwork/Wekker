@@ -17,6 +17,11 @@ void Settings::load() {
     isConfigured = preferences.getBool("configured", false);
     Serial.printf("Loaded isConfigured: %d\n", isConfigured);
     
+    // WiFi credentials
+    wifiSSID = preferences.getString("wifi_ssid", "");
+    wifiPassword = preferences.getString("wifi_pass", "");
+    Serial.printf("Loaded WiFi SSID: %s\n", wifiSSID.c_str());
+    
     alarmHour = preferences.getInt("alarm_h", 7);
     Serial.printf("Loaded Alarm Hour: %d\n", alarmHour);
     
@@ -27,11 +32,8 @@ void Settings::load() {
     Serial.printf("Loaded Alarm Enabled: %d\n", alarmEnabled);
 
     // Time settings
-    gmtOffsetSec = preferences.getLong("gmt_offset", DEFAULT_GMT_OFFSET_SEC);
-    Serial.printf("Loaded GMT Offset: %ld\n", gmtOffsetSec);
-    
-    dstOffsetSec = preferences.getInt("dst_offset", DEFAULT_DST_OFFSET_SEC);
-    Serial.printf("Loaded DST Offset: %d\n", dstOffsetSec);
+    timezoneIANA = preferences.getString("tz_iana", "Europe/Amsterdam");
+    Serial.printf("Loaded Timezone: %s\n", timezoneIANA.c_str());
     
     ntpSyncInterval = preferences.getInt("ntp_interval", DEFAULT_NTP_SYNC_INTERVAL);
     Serial.printf("Loaded NTP Sync Interval: %d\n", ntpSyncInterval);
@@ -76,6 +78,11 @@ void Settings::load() {
     Serial.flush();
 }
 
+void Settings::saveWiFi() {
+    preferences.putString("wifi_ssid", wifiSSID);
+    preferences.putString("wifi_pass", wifiPassword);
+}
+
 void Settings::saveAlarm() {
     preferences.putInt("alarm_h", alarmHour);
     preferences.putInt("alarm_m", alarmMinute);
@@ -105,8 +112,7 @@ void Settings::savePassword() {
 }
 
 void Settings::saveTimeSettings() {
-    preferences.putLong("gmt_offset", gmtOffsetSec);
-    preferences.putInt("dst_offset", dstOffsetSec);
+    preferences.putString("tz_iana", timezoneIANA);
     preferences.putInt("ntp_interval", ntpSyncInterval);
     preferences.putInt("cal_interval", calSyncInterval);
 }

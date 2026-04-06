@@ -13,7 +13,7 @@ struct CalendarEvent {
 
 class CalendarManager {
 public:
-    static const int MAX_EVENTS = 100;
+    static const int MAX_CAL_EVENTS = 100;
     CalendarEvent* events;
     int eventCount;
     bool hasSyncError;

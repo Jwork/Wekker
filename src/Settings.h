@@ -6,6 +6,10 @@
 
 class Settings {
 public:
+    // WiFi credentials
+    String wifiSSID;
+    String wifiPassword;
+    
     // Alarm settings
     int alarmHour;
     int alarmMinute;
@@ -24,13 +28,13 @@ public:
     
     // Config mode settings
     bool isConfigured;
-    long gmtOffsetSec;
-    int dstOffsetSec;
-    int ntpSyncInterval;   // in seconds
-    int calSyncInterval;   // in seconds
+    String timezoneIANA;       // IANA timezone (e.g. "Europe/Amsterdam")
+    int ntpSyncInterval;       // in seconds
+    int calSyncInterval;       // in seconds
 
     void begin();
     void load();
+    void saveWiFi();
     void saveAlarm();
     void saveCalendars();
     void saveReminders();
