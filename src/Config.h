@@ -12,7 +12,7 @@
 #define CONFIG_BUTTON_HOLD_MS 3000   // Hold for 3 seconds to enter config mode
 
 // Advanced Menu auto-exit timeout (ms) — exit after no AP clients for this long
-#define ADVANCED_MENU_TIMEOUT_MS 60000
+#define ADVANCED_MENU_TIMEOUT_MS 300000
 
 // Sync Interval Options (in seconds)
 #define SYNC_INTERVAL_30MIN 1800

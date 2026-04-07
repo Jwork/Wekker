@@ -49,6 +49,7 @@ private:
     void handleTestBuzzer();
     void handleStatus();
     void handleReboot();
+    void handlePing();
 
     // Build the HTML config page
     String buildConfigPage();
