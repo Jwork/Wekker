@@ -495,12 +495,12 @@ void DisplayDriver::showIPScreen(String ip) {
         epd.setCursor((epd.width() - tbw) / 2, qrY + qrDim + 65);
         epd.print(hint1);
 
-        const char* hint2 = "CENTER = enter config portal";
+        const char* hint2 = "Web portal is now active";
         epd.getTextBounds(hint2, 0, 0, &tbx, &tby, &tbw, &tbh);
         epd.setCursor((epd.width() - tbw) / 2, qrY + qrDim + 88);
         epd.print(hint2);
 
-        const char* hint3 = "UP/DOWN = go back to menu";
+        const char* hint3 = "Auto-exits after 5 min idle";
         epd.getTextBounds(hint3, 0, 0, &tbx, &tby, &tbw, &tbh);
         epd.setCursor((epd.width() - tbw) / 2, qrY + qrDim + 111);
         epd.print(hint3);

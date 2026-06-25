@@ -283,7 +283,8 @@ void handleMinuteTasks() {
   }
 
   if (SystemSettings.alarmEnabled && curHour == SystemSettings.alarmHour && curMin == SystemSettings.alarmMinute) {
-       Serial.println("MINUTE TASK: Alarm Triggered (Audio Disabled)");
+      Serial.println("MINUTE TASK: Alarm Triggered");
+      Buzzer.playTune(SystemSettings.alarmTune);
   }
 
   // Check meeting reminders

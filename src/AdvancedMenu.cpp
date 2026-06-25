@@ -18,7 +18,7 @@ AdvancedMenuManager AdvancedMenu;
 AdvancedMenuManager::AdvancedMenuManager()
     : isActive(false), exitRequested(false), _taskHandle(nullptr),
       _server(nullptr), _hadStaConnection(false), _lastClientTime(0),
-      _everHadClient(false) {}
+      _lastTimeoutCheck(0), _everHadClient(false) {}
 
 // ─── FreeRTOS task creation ────────────────────────────────────────────────────
 void AdvancedMenuManager::createTask() {
@@ -48,6 +48,7 @@ void AdvancedMenuManager::enterFromClockTask(bool staConnected) {
     isActive = true;
     _everHadClient = false;
     _lastClientTime = millis();
+    _lastTimeoutCheck = millis();
 
     if (staConnected) {
         // Already on LAN — just serve on the existing STA IP, no AP needed
@@ -102,9 +103,8 @@ void AdvancedMenuManager::taskLoop() {
         if (_server) _server->handleClient();
 
         // Timeout logic every 2 seconds
-        static unsigned long lastCheck = 0;
-        if (millis() - lastCheck > 2000) {
-            lastCheck = millis();
+        if (millis() - _lastTimeoutCheck > 2000) {
+            _lastTimeoutCheck = millis();
 
             if (_hadStaConnection) {
                 // STA mode: auto-exit after timeout (no client tracking needed —
@@ -191,12 +191,27 @@ void AdvancedMenuManager::stopWebServer() {
 
 // ─── Handler: GET /ping ──────────────────────────────────────────────────────
 void AdvancedMenuManager::handlePing() {
+    if (!requireAuth()) return;
     _lastClientTime = millis();
     _server->send(200, "text/plain", "ok");
 }
 
+// ─── Authentication helper ────────────────────────────────────────────────────
+// In AP mode (first-boot captive portal) no password exists yet — allow all.
+// In STA mode require HTTP Basic Auth with username "admin".
+bool AdvancedMenuManager::requireAuth() {
+    if (!_hadStaConnection) return true;
+    if (SystemSettings.webPassword.length() == 0) return true;
+    if (!_server->authenticate("admin", SystemSettings.webPassword.c_str())) {
+        _server->requestAuthentication();
+        return false;
+    }
+    return true;
+}
+
 // ─── Handler: GET / ────────────────────────────────────────────────────────────
 void AdvancedMenuManager::handleRoot() {
+    if (!requireAuth()) return;
     _lastClientTime = millis();
     String page = buildConfigPage();
     _server->send(200, "text/html", page);
@@ -204,6 +219,7 @@ void AdvancedMenuManager::handleRoot() {
 
 // ─── Handler: POST /save ───────────────────────────────────────────────────────
 void AdvancedMenuManager::handleSave() {
+    if (!requireAuth()) return;
     _lastClientTime = millis();
     Serial.println("[AdvMenu] === Saving Settings ===");
 
@@ -239,8 +255,10 @@ void AdvancedMenuManager::handleSave() {
     SystemSettings.alarmEnabled = _server->hasArg("alarm_enabled");
     String ah = _server->arg("alarm_hour");
     String am = _server->arg("alarm_minute");
+    String at = _server->arg("alarm_tune");
     if (ah.length() > 0) SystemSettings.alarmHour = constrain(ah.toInt(), 0, 23);
     if (am.length() > 0) SystemSettings.alarmMinute = constrain(am.toInt(), 0, 59);
+    if (at.length() > 0) SystemSettings.alarmTune = constrain(at.toInt(), 1, 5);
     SystemSettings.saveAlarm();
 
     // Calendars
@@ -290,6 +308,7 @@ void AdvancedMenuManager::handleSave() {
 
 // ─── Handler: GET /scan ────────────────────────────────────────────────────────
 void AdvancedMenuManager::handleScan() {
+    if (!requireAuth()) return;
     Serial.println("[AdvMenu] Scanning WiFi networks...");
     int n = WiFi.scanNetworks();
     String json = "[";
@@ -306,6 +325,7 @@ void AdvancedMenuManager::handleScan() {
 
 // ─── Handler: GET /test-buzzer ─────────────────────────────────────────────────
 void AdvancedMenuManager::handleTestBuzzer() {
+    if (!requireAuth()) return;
     int tune = _server->arg("tune").toInt();
     if (tune >= 1 && tune <= 5) {
         Buzzer.playTune(tune);
@@ -317,6 +337,7 @@ void AdvancedMenuManager::handleTestBuzzer() {
 
 // ─── Handler: GET /status ──────────────────────────────────────────────────────
 void AdvancedMenuManager::handleStatus() {
+    if (!requireAuth()) return;
     String json = "{";
     json += "\"sta_connected\":" + String(WiFi.status() == WL_CONNECTED ? "true" : "false") + ",";
     json += "\"sta_ip\":\"" + WiFi.localIP().toString() + "\",";
@@ -328,6 +349,7 @@ void AdvancedMenuManager::handleStatus() {
 
 // ─── Handler: GET /reboot ──────────────────────────────────────────────────────
 void AdvancedMenuManager::handleReboot() {
+    if (!requireAuth()) return;
     _server->send(200, "text/html", "<h2>Rebooting...</h2>");
     delay(500);
     ESP.restart();
@@ -398,6 +420,7 @@ String AdvancedMenuManager::buildConfigPage() {
     html.replace("{{ALARM_CHECKED}}", SystemSettings.alarmEnabled ? "1" : "0");
     html.replace("{{ALARM_HOUR}}",    String(SystemSettings.alarmHour));
     html.replace("{{ALARM_MINUTE}}",  String(SystemSettings.alarmMinute));
+    html.replace("{{ALARM_TUNE}}",    String(SystemSettings.alarmTune));
 
     // ── Calendars ────────────────────────────────────────────────────────────
     for (int i = 0; i < 3; i++) {

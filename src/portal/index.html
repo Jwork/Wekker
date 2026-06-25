@@ -15,6 +15,7 @@
     {{ALARM_CHECKED}}         "1" = checked, "0" = unchecked
     {{ALARM_HOUR}}            0–23
     {{ALARM_MINUTE}}          0–59
+    {{ALARM_TUNE}}            1–5
     {{CAL1_NAME}} {{CAL1_URL}}
     {{CAL2_NAME}} {{CAL2_URL}}
     {{CAL3_NAME}} {{CAL3_URL}}
@@ -491,6 +492,25 @@
                     <label for="alarm_minute">Minute (0–59)</label>
                     <input type="number" name="alarm_minute" id="alarm_minute"
                            min="0" max="59" value="{{ALARM_MINUTE}}">
+                </div>
+            </div>
+            <div class="rem-row">
+                <div>
+                    <label for="alarm_tune">Tune</label>
+                    <select name="alarm_tune" id="alarm_tune" data-value="{{ALARM_TUNE}}">
+                        <option value="1">Tune 1 — Soft Chime</option>
+                        <option value="2">Tune 2 — Wind Down</option>
+                        <option value="3">Tune 3 — Ripple</option>
+                        <option value="4">Tune 4 — Gentle Ping</option>
+                        <option value="5">Tune 5 — Bell Toll</option>
+                    </select>
+                </div>
+                <div>
+                    <label>&nbsp;</label>
+                    <button type="button" class="btn-test"
+                            onclick="fetch('/test-buzzer?tune='+document.getElementById('alarm_tune').value)">
+                        Test
+                    </button>
                 </div>
             </div>
         </div>

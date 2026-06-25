@@ -31,6 +31,9 @@ void Settings::load() {
     alarmEnabled = preferences.getBool("alarm_on", false);
     Serial.printf("Loaded Alarm Enabled: %d\n", alarmEnabled);
 
+    alarmTune = preferences.getInt("alarm_tune", 1);
+    Serial.printf("Loaded Alarm Tune: %d\n", alarmTune);
+
     // Time settings
     timezoneIANA = preferences.getString("tz_iana", "Europe/Amsterdam");
     Serial.printf("Loaded Timezone: %s\n", timezoneIANA.c_str());
@@ -87,6 +90,7 @@ void Settings::saveAlarm() {
     preferences.putInt("alarm_h", alarmHour);
     preferences.putInt("alarm_m", alarmMinute);
     preferences.putBool("alarm_on", alarmEnabled);
+    preferences.putInt("alarm_tune", alarmTune);
 }
 
 void Settings::saveCalendars() {

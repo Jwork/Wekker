@@ -14,6 +14,7 @@ public:
     int alarmHour;
     int alarmMinute;
     bool alarmEnabled;
+    int alarmTune;         // buzzer tune 1–5
     
     // Calendar settings
     String calendarURLs[3];

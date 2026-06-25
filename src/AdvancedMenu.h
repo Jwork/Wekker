@@ -28,6 +28,7 @@ private:
     WebServer* _server;
     bool _hadStaConnection;
     unsigned long _lastClientTime;
+    unsigned long _lastTimeoutCheck;
     bool _everHadClient;
 
     // FreeRTOS task function (static so it can be passed to xTaskCreate)
@@ -53,6 +54,10 @@ private:
 
     // Build the HTML config page
     String buildConfigPage();
+
+    // Returns false (and sends 401) if the request is not authenticated.
+    // Always returns true in AP mode (no password needed on a private network).
+    bool requireAuth();
 
     // Exit back to clock mode
     void exitToClockMode();
