@@ -32,10 +32,8 @@ void DisplayDriver::init() {
     epd.setRotation(3);
     
     epd.setFullWindow();
-    epd.firstPage();
-    do {
-        epd.fillScreen(GxEPD_WHITE);
-    } while (epd.nextPage());
+    epd.fillScreen(GxEPD_WHITE);
+    epd.display(false);
 
     Serial.println("DisplayDriver initialized successfully.");
 }
@@ -43,32 +41,30 @@ void DisplayDriver::init() {
 void DisplayDriver::showBootScreen() {
     Serial.println("Showing Boot Screen...");
     epd.setFullWindow();
-    epd.firstPage();
-    do {
-        epd.fillScreen(GxEPD_WHITE);
-        
-        // Draw Logo
-        // Image 300x300. Screen 480x800.
-        // X Center: (480 - 300) / 2 = 90
-        // Y Pos: 200
-        // Using (White, Black) to invert standard '1=Black' behavior if the source assumes 1=White
-        epd.drawBitmap(90, 200, epd_bitmap_JK_LOGO, 300, 300, GxEPD_WHITE, GxEPD_BLACK);
-        
-        // Draw Text
-        epd.setFont(&FreeMonoBold18pt7b);
-        epd.setTextColor(GxEPD_BLACK);
-        const char* text = "Booting...";
-        
-        int16_t tbx, tby; uint16_t tbw, tbh;
-        epd.getTextBounds(text, 0, 0, &tbx, &tby, &tbw, &tbh);
-        
-        int x = (epd.width() - tbw) / 2;
-        int y = 550;
-        
-        epd.setCursor(x, y);
-        epd.print(text);
-        
-    } while (epd.nextPage());
+    epd.fillScreen(GxEPD_WHITE);
+
+    // Draw Logo
+    // Image 300x300. Screen 480x800.
+    // X Center: (480 - 300) / 2 = 90
+    // Y Pos: 200
+    // Using (White, Black) to invert standard '1=Black' behavior if the source assumes 1=White
+    epd.drawBitmap(90, 200, epd_bitmap_JK_LOGO, 300, 300, GxEPD_WHITE, GxEPD_BLACK);
+
+    // Draw Text
+    epd.setFont(&FreeMonoBold18pt7b);
+    epd.setTextColor(GxEPD_BLACK);
+    const char* text = "Booting...";
+
+    int16_t tbx, tby; uint16_t tbw, tbh;
+    epd.getTextBounds(text, 0, 0, &tbx, &tby, &tbw, &tbh);
+
+    int x = (epd.width() - tbw) / 2;
+    int y = 550;
+
+    epd.setCursor(x, y);
+    epd.print(text);
+
+    epd.display(false);
     Serial.println("Boot Screen displayed.");
 }
 
@@ -83,24 +79,22 @@ void DisplayDriver::updateBootStatus(String text) {
     uint16_t w = epd.width();
     uint16_t h = 60;
     
-    epd.setPartialWindow(x, y, w, h);
-    epd.firstPage();
-    do {
-        epd.fillScreen(GxEPD_WHITE);
-        
-        epd.setFont(&FreeMonoBold12pt7b); // Slightly smaller for status updates
-        epd.setTextColor(GxEPD_BLACK);
-        
-        int16_t tbx, tby; uint16_t tbw, tbh;
-        epd.getTextBounds(text.c_str(), 0, 0, &tbx, &tby, &tbw, &tbh);
-        
-        int tx = (epd.width() - tbw) / 2;
-        int ty = 550; // Same baseline
-        
-        epd.setCursor(tx, ty);
-        epd.print(text);
-        
-    } while (epd.nextPage());
+    epd.setFullWindow();
+    epd.fillRect(x, y, w, h, GxEPD_WHITE);
+
+    epd.setFont(&FreeMonoBold12pt7b); // Slightly smaller for status updates
+    epd.setTextColor(GxEPD_BLACK);
+    
+    int16_t tbx, tby; uint16_t tbw, tbh;
+    epd.getTextBounds(text.c_str(), 0, 0, &tbx, &tby, &tbw, &tbh);
+    
+    int tx = (epd.width() - tbw) / 2;
+    int ty = 550; // Same baseline
+    
+    epd.setCursor(tx, ty);
+    epd.print(text);
+    
+    epd.displayWindow(x, y, w, h);
 }
 
 void DisplayDriver::displayFullUpdate() {
@@ -112,11 +106,9 @@ void DisplayDriver::displayFullUpdate() {
     localtime_r(&now, &timeinfo);
 
     epd.setFullWindow();
-    epd.firstPage();
-    do {
-        epd.fillScreen(GxEPD_WHITE);
-        drawContent(&timeinfo, now, false);
-    } while (epd.nextPage());
+    epd.fillScreen(GxEPD_WHITE);
+    drawContent(&timeinfo, now, false);
+    epd.display(false);
     
     this->previousMinute = timeinfo.tm_min;
     Serial.println("Full display update complete.");
@@ -134,21 +126,20 @@ void DisplayDriver::displayPartialUpdate() {
     
     Serial.printf("Performing partial update for minute: %d\n", timeinfo.tm_min);
 
-    // Partial Update for Time Area
-    // Moved up to reduce margin. 
-    // Window Y: 10 to 120.
-    
+    // Clear only the time + footer area in the full buffer, then refresh that window.
+    // Using displayWindow() ensures the controller receives the full-stride buffer
+    // context it needs for a clean differential (partial) refresh.
     uint16_t x = 0;
     uint16_t y = 10;
     uint16_t w = epd.width(); 
     uint16_t h = 110; 
 
-    epd.setPartialWindow(x, y, w, h);
-    epd.firstPage();
-    do {
-        epd.fillScreen(GxEPD_WHITE); 
-        drawTime(&timeinfo);
-    } while (epd.nextPage());
+    epd.setFullWindow();
+    epd.fillRect(x, y, w, h, GxEPD_WHITE);
+    drawTime(&timeinfo);
+    drawFooter(); // footer warning icon sits within y=10-120
+
+    epd.displayWindow(x, y, w, h);
 
     this->previousMinute = timeinfo.tm_min;
 }
@@ -324,107 +315,103 @@ void DisplayDriver::drawFooter() {
 
 void DisplayDriver::showMessage(String line1, String line2, String line3) {
     epd.setFullWindow();
-    epd.firstPage();
-    do {
-        epd.fillScreen(GxEPD_WHITE);
-        
-        epd.setTextColor(GxEPD_BLACK);
-        int16_t tbx, tby; uint16_t tbw, tbh;
-        
-        epd.setFont(&FreeMonoBold18pt7b);
-        epd.getTextBounds(line1.c_str(), 0, 0, &tbx, &tby, &tbw, &tbh);
-        epd.setCursor((epd.width() - tbw)/2, 100);
-        epd.print(line1);
-        
-        epd.setFont(&FreeMonoBold12pt7b);
-        epd.getTextBounds(line2.c_str(), 0, 0, &tbx, &tby, &tbw, &tbh);
-        epd.setCursor((epd.width() - tbw)/2, 140);
-        epd.print(line2);
-        
-        epd.setFont(&FreeMono9pt7b);
-        epd.getTextBounds(line3.c_str(), 0, 0, &tbx, &tby, &tbw, &tbh);
-        epd.setCursor((epd.width() - tbw)/2, 180);
-        epd.print(line3);
-        
-    } while (epd.nextPage());
+    epd.fillScreen(GxEPD_WHITE);
+
+    epd.setTextColor(GxEPD_BLACK);
+    int16_t tbx, tby; uint16_t tbw, tbh;
+    
+    epd.setFont(&FreeMonoBold18pt7b);
+    epd.getTextBounds(line1.c_str(), 0, 0, &tbx, &tby, &tbw, &tbh);
+    epd.setCursor((epd.width() - tbw)/2, 100);
+    epd.print(line1);
+    
+    epd.setFont(&FreeMonoBold12pt7b);
+    epd.getTextBounds(line2.c_str(), 0, 0, &tbx, &tby, &tbw, &tbh);
+    epd.setCursor((epd.width() - tbw)/2, 140);
+    epd.print(line2);
+    
+    epd.setFont(&FreeMono9pt7b);
+    epd.getTextBounds(line3.c_str(), 0, 0, &tbx, &tby, &tbw, &tbh);
+    epd.setCursor((epd.width() - tbw)/2, 180);
+    epd.print(line3);
+    
+    epd.display(false);
 }
 
 void DisplayDriver::showConfigModeScreen() {
     Serial.println("Showing Config Mode Screen...");
     epd.setFullWindow();
-    epd.firstPage();
-    do {
-        epd.fillScreen(GxEPD_WHITE);
-        
-        // Draw Logo at top
-        // Image 300x300. Screen 480x800.
-        // X Center: (480 - 300) / 2 = 90
-        // Y Pos: 80 (higher to make room for text)
-        epd.drawBitmap(90, 80, epd_bitmap_JK_LOGO, 300, 300, GxEPD_WHITE, GxEPD_BLACK);
-        
-        epd.setTextColor(GxEPD_BLACK);
-        int16_t tbx, tby; uint16_t tbw, tbh;
-        
-        // Title
-        epd.setFont(&FreeMonoBold18pt7b);
-        const char* title = "Config Mode";
-        epd.getTextBounds(title, 0, 0, &tbx, &tby, &tbw, &tbh);
-        epd.setCursor((epd.width() - tbw)/2, 420);
-        epd.print(title);
-        
-        // Separator line
-        int line_w = 400;
-        int line_x = (epd.width() - line_w) / 2;
-        epd.drawLine(line_x, 440, line_x + line_w, 440, GxEPD_BLACK);
-        
-        // Instructions
-        epd.setFont(&FreeMonoBold12pt7b);
-        const char* line1 = "1. Connect to WiFi:";
-        epd.getTextBounds(line1, 0, 0, &tbx, &tby, &tbw, &tbh);
-        epd.setCursor((epd.width() - tbw)/2, 490);
-        epd.print(line1);
-        
-        // SSID (larger, bold)
-        epd.setFont(&FreeMonoBold18pt7b);
-        const char* ssid = CONFIG_MODE_SSID;
-        epd.getTextBounds(ssid, 0, 0, &tbx, &tby, &tbw, &tbh);
-        epd.setCursor((epd.width() - tbw)/2, 535);
-        epd.print(ssid);
-        
-        epd.setFont(&FreeMonoBold12pt7b);
-        const char* line2 = "2. Open browser";
-        epd.getTextBounds(line2, 0, 0, &tbx, &tby, &tbw, &tbh);
-        epd.setCursor((epd.width() - tbw)/2, 590);
-        epd.print(line2);
-        
-        // IP Address
-        epd.setFont(&FreeMono9pt7b);
-        const char* line3 = "(or go to 192.168.4.1)";
-        epd.getTextBounds(line3, 0, 0, &tbx, &tby, &tbw, &tbh);
-        epd.setCursor((epd.width() - tbw)/2, 625);
-        epd.print(line3);
-        
-        epd.setFont(&FreeMonoBold12pt7b);
-        const char* line4 = "3. Configure your clock";
-        epd.getTextBounds(line4, 0, 0, &tbx, &tby, &tbw, &tbh);
-        epd.setCursor((epd.width() - tbw)/2, 680);
-        epd.print(line4);
+    epd.fillScreen(GxEPD_WHITE);
+    
+    // Draw Logo at top
+    // Image 300x300. Screen 480x800.
+    // X Center: (480 - 300) / 2 = 90
+    // Y Pos: 80 (higher to make room for text)
+    epd.drawBitmap(90, 80, epd_bitmap_JK_LOGO, 300, 300, GxEPD_WHITE, GxEPD_BLACK);
+    
+    epd.setTextColor(GxEPD_BLACK);
+    int16_t tbx, tby; uint16_t tbw, tbh;
+    
+    // Title
+    epd.setFont(&FreeMonoBold18pt7b);
+    const char* title = "Config Mode";
+    epd.getTextBounds(title, 0, 0, &tbx, &tby, &tbw, &tbh);
+    epd.setCursor((epd.width() - tbw)/2, 420);
+    epd.print(title);
+    
+    // Separator line
+    int line_w = 400;
+    int line_x = (epd.width() - line_w) / 2;
+    epd.drawLine(line_x, 440, line_x + line_w, 440, GxEPD_BLACK);
+    
+    // Instructions
+    epd.setFont(&FreeMonoBold12pt7b);
+    const char* line1 = "1. Connect to WiFi:";
+    epd.getTextBounds(line1, 0, 0, &tbx, &tby, &tbw, &tbh);
+    epd.setCursor((epd.width() - tbw)/2, 490);
+    epd.print(line1);
+    
+    // SSID (larger, bold)
+    epd.setFont(&FreeMonoBold18pt7b);
+    const char* ssid = CONFIG_MODE_SSID;
+    epd.getTextBounds(ssid, 0, 0, &tbx, &tby, &tbw, &tbh);
+    epd.setCursor((epd.width() - tbw)/2, 535);
+    epd.print(ssid);
+    
+    epd.setFont(&FreeMonoBold12pt7b);
+    const char* line2 = "2. Open browser";
+    epd.getTextBounds(line2, 0, 0, &tbx, &tby, &tbw, &tbh);
+    epd.setCursor((epd.width() - tbw)/2, 590);
+    epd.print(line2);
+    
+    // IP Address
+    epd.setFont(&FreeMono9pt7b);
+    const char* line3 = "(or go to 192.168.4.1)";
+    epd.getTextBounds(line3, 0, 0, &tbx, &tby, &tbw, &tbh);
+    epd.setCursor((epd.width() - tbw)/2, 625);
+    epd.print(line3);
+    
+    epd.setFont(&FreeMonoBold12pt7b);
+    const char* line4 = "3. Configure your clock";
+    epd.getTextBounds(line4, 0, 0, &tbx, &tby, &tbw, &tbh);
+    epd.setCursor((epd.width() - tbw)/2, 680);
+    epd.print(line4);
 
-        // QR code — scans to http://192.168.4.1 (the WiFiManager portal)
-        // Version 3 QR = 29 modules × 3px = 87×87px, centered on 480px wide screen
-        epd.setFont(&FreeMono9pt7b);
-        const char* qrHint = "Scan QR to open portal:";
-        epd.getTextBounds(qrHint, 0, 0, &tbx, &tby, &tbw, &tbh);
-        epd.setCursor((epd.width() - tbw) / 2, 705);
-        epd.print(qrHint);
+    // QR code — scans to http://192.168.4.1 (the WiFiManager portal)
+    // Version 3 QR = 29 modules × 3px = 87×87px, centered on 480px wide screen
+    epd.setFont(&FreeMono9pt7b);
+    const char* qrHint = "Scan QR to open portal:";
+    epd.getTextBounds(qrHint, 0, 0, &tbx, &tby, &tbw, &tbh);
+    epd.setCursor((epd.width() - tbw) / 2, 705);
+    epd.print(qrHint);
 
-        int qrPixelSize = 3;
-        int qrDim = 29 * qrPixelSize; // 87px
-        int qrX = (epd.width() - qrDim) / 2; // 196
-        int qrY = 712;
-        drawQRCode("http://192.168.4.1", qrX, qrY, qrPixelSize);
-        
-    } while (epd.nextPage());
+    int qrPixelSize = 3;
+    int qrDim = 29 * qrPixelSize; // 87px
+    int qrX = (epd.width() - qrDim) / 2; // 196
+    int qrY = 712;
+    drawQRCode("http://192.168.4.1", qrX, qrY, qrPixelSize);
+    
+    epd.display(false);
     Serial.println("Config Mode Screen displayed.");
 }
 
@@ -438,18 +425,16 @@ void DisplayDriver::displayEventsUpdate() {
     time_t now;
     time(&now);
 
-    // Partial window covering the events area only (below date separator line)
+    // Clear only the events area in the full buffer, then refresh that window.
     uint16_t x = 0;
     uint16_t y = 164;
     uint16_t w = epd.width();
     uint16_t h = 626; // down to y≈790
 
-    epd.setPartialWindow(x, y, w, h);
-    epd.firstPage();
-    do {
-        epd.fillScreen(GxEPD_WHITE);
-        drawEvents(now, eventScrollOffset);
-    } while (epd.nextPage());
+    epd.setFullWindow();
+    epd.fillRect(x, y, w, h, GxEPD_WHITE);
+    drawEvents(now, eventScrollOffset);
+    epd.displayWindow(x, y, w, h);
 }
 
 void DisplayDriver::showIPScreen(String ip) {
@@ -457,73 +442,71 @@ void DisplayDriver::showIPScreen(String ip) {
     String url = "http://" + ip;
 
     epd.setFullWindow();
-    epd.firstPage();
-    do {
-        epd.fillScreen(GxEPD_WHITE);
-        epd.setTextColor(GxEPD_BLACK);
-        int16_t tbx, tby; uint16_t tbw, tbh;
+    epd.fillScreen(GxEPD_WHITE);
+    epd.setTextColor(GxEPD_BLACK);
+    int16_t tbx, tby; uint16_t tbw, tbh;
 
-        // Title
-        epd.setFont(&FreeMonoBold18pt7b);
-        const char* title = "Web Interface";
-        epd.getTextBounds(title, 0, 0, &tbx, &tby, &tbw, &tbh);
-        epd.setCursor((epd.width() - tbw) / 2, 80);
-        epd.print(title);
+    // Title
+    epd.setFont(&FreeMonoBold18pt7b);
+    const char* title = "Web Interface";
+    epd.getTextBounds(title, 0, 0, &tbx, &tby, &tbw, &tbh);
+    epd.setCursor((epd.width() - tbw) / 2, 80);
+    epd.print(title);
 
-        // Separator
-        int line_w = 400;
-        int line_x = (epd.width() - line_w) / 2;
-        epd.drawLine(line_x, 100, line_x + line_w, 100, GxEPD_BLACK);
+    // Separator
+    int line_w = 400;
+    int line_x = (epd.width() - line_w) / 2;
+    epd.drawLine(line_x, 100, line_x + line_w, 100, GxEPD_BLACK);
 
-        // QR code — 3px/module, version 3 = 29 modules → 87×87 px
-        int qrPixelSize = 5; // larger for easy scanning
-        int qrDim = 29 * qrPixelSize; // 145px
-        int qrX = (epd.width() - qrDim) / 2;
-        int qrY = 130;
-        drawQRCode(url.c_str(), qrX, qrY, qrPixelSize);
+    // QR code — 3px/module, version 3 = 29 modules → 87×87 px
+    int qrPixelSize = 5; // larger for easy scanning
+    int qrDim = 29 * qrPixelSize; // 145px
+    int qrX = (epd.width() - qrDim) / 2;
+    int qrY = 130;
+    drawQRCode(url.c_str(), qrX, qrY, qrPixelSize);
 
-        // URL text below QR
-        epd.setFont(&FreeMonoBold12pt7b);
-        epd.getTextBounds(url.c_str(), 0, 0, &tbx, &tby, &tbw, &tbh);
-        epd.setCursor((epd.width() - tbw) / 2, qrY + qrDim + 36);
-        epd.print(url);
+    // URL text below QR
+    epd.setFont(&FreeMonoBold12pt7b);
+    epd.getTextBounds(url.c_str(), 0, 0, &tbx, &tby, &tbw, &tbh);
+    epd.setCursor((epd.width() - tbw) / 2, qrY + qrDim + 36);
+    epd.print(url);
 
-        // Hint
-        epd.setFont(&FreeMono9pt7b);
-        const char* hint1 = "Scan QR or type URL in browser";
-        epd.getTextBounds(hint1, 0, 0, &tbx, &tby, &tbw, &tbh);
-        epd.setCursor((epd.width() - tbw) / 2, qrY + qrDim + 65);
-        epd.print(hint1);
+    // Hint
+    epd.setFont(&FreeMono9pt7b);
+    const char* hint1 = "Scan QR or type URL in browser";
+    epd.getTextBounds(hint1, 0, 0, &tbx, &tby, &tbw, &tbh);
+    epd.setCursor((epd.width() - tbw) / 2, qrY + qrDim + 65);
+    epd.print(hint1);
 
-        const char* hint2 = "Web portal is now active";
-        epd.getTextBounds(hint2, 0, 0, &tbx, &tby, &tbw, &tbh);
-        epd.setCursor((epd.width() - tbw) / 2, qrY + qrDim + 88);
-        epd.print(hint2);
+    const char* hint2 = "Web portal is now active";
+    epd.getTextBounds(hint2, 0, 0, &tbx, &tby, &tbw, &tbh);
+    epd.setCursor((epd.width() - tbw) / 2, qrY + qrDim + 88);
+    epd.print(hint2);
 
-        const char* hint3 = "Auto-exits after 5 min idle";
-        epd.getTextBounds(hint3, 0, 0, &tbx, &tby, &tbw, &tbh);
-        epd.setCursor((epd.width() - tbw) / 2, qrY + qrDim + 111);
-        epd.print(hint3);
+    const char* hint3 = "Auto-exits after 5 min idle";
+    epd.getTextBounds(hint3, 0, 0, &tbx, &tby, &tbw, &tbh);
+    epd.setCursor((epd.width() - tbw) / 2, qrY + qrDim + 111);
+    epd.print(hint3);
 
-    } while (epd.nextPage());
+    epd.display(false);
 }
 
 void DisplayDriver::displayRefreshCycle() {
-    Serial.println("Performing display refresh cycle (ghosting fix)...");
+    Serial.println("Performing deep display refresh cycle (ghosting fix)...");
 
-    // Alternate between full-black and full-white several times to exercise all pixels
-    for (int pass = 0; pass < 4; pass++) {
+    // 24 alternating full-black / full-white full refreshes to fully reset
+    // all pixel states and clear any ghosting or burn-in
+    for (int pass = 0; pass < 24; pass++) {
         uint16_t color = (pass % 2 == 0) ? GxEPD_BLACK : GxEPD_WHITE;
         epd.setFullWindow();
-        epd.firstPage();
-        do {
-            epd.fillScreen(color);
-        } while (epd.nextPage());
+        epd.fillScreen(color);
+        epd.display(false);
+        Serial.printf("  Deep clean pass %d/24\n", pass + 1);
     }
 
     // Restore the normal clock face
     displayFullUpdate();
-    Serial.println("Refresh cycle complete.");
+    Serial.println("Deep refresh cycle complete.");
 }
 
 void DisplayDriver::showMenuScreen(int selectedItem, bool initialDraw) {
@@ -535,73 +518,74 @@ void DisplayDriver::showMenuScreen(int selectedItem, bool initialDraw) {
     };
 
     // First draw: full waveform refresh clears any previous screen content.
-    // Navigation updates: partial window over just the items area — ~300 ms
-    // instead of ~2 s, making button presses feel instant.
+    // Navigation updates: use displayWindow() over the items area — fast partial
+    // refresh while the full-stride buffer gives the controller correct shadow
+    // buffer context, preventing ghosting from accumulated differential errors.
+    epd.setFullWindow();
+
     if (initialDraw) {
-        epd.setFullWindow();
+        epd.fillScreen(GxEPD_WHITE);
     } else {
-        // Items area: y = 150 to 690 (covers all 4 item rows + padding)
-        epd.setPartialWindow(0, 150, epd.width(), 540);
+        // Clear only the items area in the buffer; the rest (title, footer) stays.
+        epd.fillRect(0, 150, epd.width(), 540, GxEPD_WHITE);
     }
 
-    epd.firstPage();
-    do {
-        if (initialDraw) {
-            epd.fillScreen(GxEPD_WHITE);
+    epd.setTextColor(GxEPD_BLACK);
+    int16_t tbx, tby; uint16_t tbw, tbh;
+
+    if (initialDraw) {
+        // Title (only drawn on first open — stays visible across partial updates)
+        epd.setFont(&FreeMonoBold18pt7b);
+        const char* title = "MENU";
+        epd.getTextBounds(title, 0, 0, &tbx, &tby, &tbw, &tbh);
+        epd.setCursor((epd.width() - tbw) / 2, 80);
+        epd.print(title);
+
+        int line_w = 400;
+        int line_x = (epd.width() - line_w) / 2;
+        epd.drawLine(line_x, 100, line_x + line_w, 100, GxEPD_BLACK);
+        epd.drawLine(line_x, 103, line_x + line_w, 103, GxEPD_BLACK);
+
+        // Footer hints
+        epd.setFont(&FreeMono9pt7b);
+        const char* hint1 = "UP / DOWN = Navigate";
+        const char* hint2 = "CENTER = Select  (30s auto-exit)";
+        epd.getTextBounds(hint1, 0, 0, &tbx, &tby, &tbw, &tbh);
+        epd.setCursor((epd.width() - tbw) / 2, 730);
+        epd.print(hint1);
+        epd.getTextBounds(hint2, 0, 0, &tbx, &tby, &tbw, &tbh);
+        epd.setCursor((epd.width() - tbw) / 2, 760);
+        epd.print(hint2);
+    }
+
+    // Menu item rows — always redrawn
+    int y_start = 200;
+    int y_step  = 130;
+    for (int i = 0; i < 4; i++) {
+        int item_y  = y_start + i * y_step;
+        int box_top = item_y - 28;
+        int box_h   = 38;
+
+        epd.setFont(&FreeMonoBold12pt7b);
+        epd.getTextBounds(items[i], 0, 0, &tbx, &tby, &tbw, &tbh);
+
+        if (i == selectedItem) {
+            epd.fillRect(10, box_top, epd.width() - 20, box_h, GxEPD_BLACK);
+            epd.setTextColor(GxEPD_WHITE);
         } else {
-            epd.fillRect(0, 150, epd.width(), 540, GxEPD_WHITE);
-        }
-        epd.setTextColor(GxEPD_BLACK);
-        int16_t tbx, tby; uint16_t tbw, tbh;
-
-        if (initialDraw) {
-            // Title (only drawn on first open — stays visible across partial updates)
-            epd.setFont(&FreeMonoBold18pt7b);
-            const char* title = "MENU";
-            epd.getTextBounds(title, 0, 0, &tbx, &tby, &tbw, &tbh);
-            epd.setCursor((epd.width() - tbw) / 2, 80);
-            epd.print(title);
-
-            int line_w = 400;
-            int line_x = (epd.width() - line_w) / 2;
-            epd.drawLine(line_x, 100, line_x + line_w, 100, GxEPD_BLACK);
-            epd.drawLine(line_x, 103, line_x + line_w, 103, GxEPD_BLACK);
-
-            // Footer hints
-            epd.setFont(&FreeMono9pt7b);
-            const char* hint1 = "UP / DOWN = Navigate";
-            const char* hint2 = "CENTER = Select  (30s auto-exit)";
-            epd.getTextBounds(hint1, 0, 0, &tbx, &tby, &tbw, &tbh);
-            epd.setCursor((epd.width() - tbw) / 2, 730);
-            epd.print(hint1);
-            epd.getTextBounds(hint2, 0, 0, &tbx, &tby, &tbw, &tbh);
-            epd.setCursor((epd.width() - tbw) / 2, 760);
-            epd.print(hint2);
-        }
-
-        // Menu item rows — always redrawn
-        int y_start = 200;
-        int y_step  = 130;
-        for (int i = 0; i < 4; i++) {
-            int item_y  = y_start + i * y_step;
-            int box_top = item_y - 28;
-            int box_h   = 38;
-
-            epd.setFont(&FreeMonoBold12pt7b);
-            epd.getTextBounds(items[i], 0, 0, &tbx, &tby, &tbw, &tbh);
-
-            if (i == selectedItem) {
-                epd.fillRect(10, box_top, epd.width() - 20, box_h, GxEPD_BLACK);
-                epd.setTextColor(GxEPD_WHITE);
-            } else {
-                epd.setTextColor(GxEPD_BLACK);
-            }
-            epd.setCursor((epd.width() - tbw) / 2, item_y);
-            epd.print(items[i]);
             epd.setTextColor(GxEPD_BLACK);
         }
+        epd.setCursor((epd.width() - tbw) / 2, item_y);
+        epd.print(items[i]);
+        epd.setTextColor(GxEPD_BLACK);
+    }
 
-    } while (epd.nextPage());
+    if (initialDraw) {
+        epd.display(false);
+    } else {
+        // Items area: y = 150 to 690 (covers all 4 item rows + padding)
+        epd.displayWindow(0, 150, epd.width(), 540);
+    }
 }
 
 void DisplayDriver::drawQRCode(const char* url, int startX, int startY, int pixelSize) {

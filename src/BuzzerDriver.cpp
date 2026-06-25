@@ -63,25 +63,24 @@ static const int tuneLengths[] = {
 };
 
 void BuzzerDriver::init() {
-    // ESP32 Arduino Core 2.x LEDC API
-    ledcSetup(0, 2000, 8);        // channel 0, 2kHz default, 8-bit resolution
-    ledcAttachPin(BUZZER_PIN, 0); // attach GPIO to channel 0
+    // ESP32 Arduino Core 3.x LEDC API: attach pin directly, no explicit channel
+    ledcAttach(BUZZER_PIN, 2000, 8); // pin, 2kHz default, 8-bit resolution
     stop();
     Serial.println("Buzzer initialized on GPIO " + String(BUZZER_PIN));
 }
 
 void BuzzerDriver::playNote(int frequency, int durationMs) {
-    ledcWriteTone(0, frequency);
+    ledcWriteTone(BUZZER_PIN, frequency);
     delay(durationMs);
 }
 
 void BuzzerDriver::silence(int durationMs) {
-    ledcWriteTone(0, 0);
+    ledcWriteTone(BUZZER_PIN, 0);
     delay(durationMs);
 }
 
 void BuzzerDriver::stop() {
-    ledcWriteTone(0, 0);
+    ledcWriteTone(BUZZER_PIN, 0);
 }
 
 void BuzzerDriver::playTune(int tuneIndex) {
