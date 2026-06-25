@@ -1,20 +1,16 @@
 #include <Arduino.h>
 #include <WiFi.h>
-#include <WiFiManager.h>
 #include <time.h>
 
 #include "Settings.h"
 #include "CalendarManager.h"
 #include "DisplayDriver.h"
-#include "WebInterface.h"
 #include "Config.h"
-#include "ConfigMode.h"
+#include "AdvancedMenu.h"
 #include "BuzzerDriver.h"
 
-// Time settings
-const char* ntpServer = "pool.ntp.org";
-const long gmtOffset_sec = 3600;
-const int daylightOffset_sec = 0;
+// FreeRTOS handle for the clock task (Arduino's loopTask)
+TaskHandle_t clockTaskHandle = nullptr;
 
 // Track recently reminded events to avoid re-triggering
 static time_t lastRemindedEvents[3] = {0, 0, 0};
@@ -100,22 +96,168 @@ void checkMeetingReminders() {
     }
 }
 
+// ─── IANA → POSIX timezone string lookup ─────────────────────────────────────────────
+static String ianaToPositix(const String& iana) {
+    if (iana == "Africa/Cairo")          return "EET-2EEST,M4.5.5/0,M10.5.5/1";
+    if (iana == "Africa/Casablanca")     return "<+01>-1";
+    if (iana == "Africa/Johannesburg")   return "SAST-2";
+    if (iana == "Africa/Lagos")          return "WAT-1";
+    if (iana == "Africa/Nairobi")        return "EAT-3";
+    if (iana == "America/Anchorage")     return "AKST9AKDT,M3.2.0,M11.1.0";
+    if (iana == "America/Argentina/Buenos_Aires") return "<-03>3";
+    if (iana == "America/Bogota")        return "<-05>5";
+    if (iana == "America/Chicago")       return "CST6CDT,M3.2.0,M11.1.0";
+    if (iana == "America/Denver")        return "MST7MDT,M3.2.0,M11.1.0";
+    if (iana == "America/Halifax")       return "AST4ADT,M3.2.0,M11.1.0";
+    if (iana == "America/Los_Angeles")   return "PST8PDT,M3.2.0,M11.1.0";
+    if (iana == "America/Mexico_City")   return "CST6CDT,M4.1.0,M10.5.0";
+    if (iana == "America/New_York")      return "EST5EDT,M3.2.0,M11.1.0";
+    if (iana == "America/Phoenix")       return "MST7";
+    if (iana == "America/Santiago")      return "<-04>4<-03>,M9.1.6/24,M4.1.6/24";
+    if (iana == "America/Sao_Paulo")     return "<-03>3";
+    if (iana == "America/St_Johns")      return "NST3:30NDT,M3.2.0,M11.1.0";
+    if (iana == "America/Toronto")       return "EST5EDT,M3.2.0,M11.1.0";
+    if (iana == "America/Vancouver")     return "PST8PDT,M3.2.0,M11.1.0";
+    if (iana == "Asia/Baghdad")          return "<+03>-3";
+    if (iana == "Asia/Bangkok")          return "<+07>-7";
+    if (iana == "Asia/Colombo")          return "<+0530>-5:30";
+    if (iana == "Asia/Dhaka")            return "<+06>-6";
+    if (iana == "Asia/Dubai")            return "<+04>-4";
+    if (iana == "Asia/Hong_Kong")        return "HKT-8";
+    if (iana == "Asia/Istanbul")         return "<+03>-3";
+    if (iana == "Asia/Jakarta")          return "WIB-7";
+    if (iana == "Asia/Karachi")          return "PKT-5";
+    if (iana == "Asia/Kolkata")          return "IST-5:30";
+    if (iana == "Asia/Kuala_Lumpur")     return "<+08>-8";
+    if (iana == "Asia/Manila")           return "<+08>-8";
+    if (iana == "Asia/Riyadh")           return "<+03>-3";
+    if (iana == "Asia/Seoul")            return "KST-9";
+    if (iana == "Asia/Shanghai")         return "CST-8";
+    if (iana == "Asia/Singapore")        return "<+08>-8";
+    if (iana == "Asia/Taipei")           return "CST-8";
+    if (iana == "Asia/Tehran")           return "<+0330>-3:30<+0430>,80/0,264/0";
+    if (iana == "Asia/Tokyo")            return "JST-9";
+    if (iana == "Atlantic/Azores")       return "<-01>1AZOST,M3.5.0/0,M10.5.0/1";
+    if (iana == "Atlantic/Reykjavik")    return "GMT0";
+    if (iana == "Australia/Adelaide")    return "ACST-9:30ACDT,M10.1.0,M4.1.0/3";
+    if (iana == "Australia/Brisbane")    return "AEST-10";
+    if (iana == "Australia/Darwin")      return "ACST-9:30";
+    if (iana == "Australia/Hobart")      return "AEST-10AEDT,M10.1.0,M4.1.0/3";
+    if (iana == "Australia/Melbourne")   return "AEST-10AEDT,M10.1.0,M4.1.0/3";
+    if (iana == "Australia/Perth")       return "AWST-8";
+    if (iana == "Australia/Sydney")      return "AEST-10AEDT,M10.1.0,M4.1.0/3";
+    if (iana == "Europe/Amsterdam")      return "CET-1CEST,M3.5.0,M10.5.0/3";
+    if (iana == "Europe/Athens")         return "EET-2EEST,M3.5.0/3,M10.5.0/4";
+    if (iana == "Europe/Belgrade")       return "CET-1CEST,M3.5.0,M10.5.0/3";
+    if (iana == "Europe/Berlin")         return "CET-1CEST,M3.5.0,M10.5.0/3";
+    if (iana == "Europe/Brussels")       return "CET-1CEST,M3.5.0,M10.5.0/3";
+    if (iana == "Europe/Bucharest")      return "EET-2EEST,M3.5.0/3,M10.5.0/4";
+    if (iana == "Europe/Budapest")       return "CET-1CEST,M3.5.0,M10.5.0/3";
+    if (iana == "Europe/Copenhagen")     return "CET-1CEST,M3.5.0,M10.5.0/3";
+    if (iana == "Europe/Dublin")         return "IST-1GMT0,M10.5.0,M3.5.0/1";
+    if (iana == "Europe/Helsinki")       return "EET-2EEST,M3.5.0/3,M10.5.0/4";
+    if (iana == "Europe/Kyiv")           return "EET-2EEST,M3.5.0/3,M10.5.0/4";
+    if (iana == "Europe/Lisbon")         return "WET0WEST,M3.5.0/1,M10.5.0";
+    if (iana == "Europe/London")         return "GMT0BST,M3.5.0/1,M10.5.0";
+    if (iana == "Europe/Madrid")         return "CET-1CEST,M3.5.0,M10.5.0/3";
+    if (iana == "Europe/Moscow")         return "MSK-3";
+    if (iana == "Europe/Oslo")           return "CET-1CEST,M3.5.0,M10.5.0/3";
+    if (iana == "Europe/Paris")          return "CET-1CEST,M3.5.0,M10.5.0/3";
+    if (iana == "Europe/Prague")         return "CET-1CEST,M3.5.0,M10.5.0/3";
+    if (iana == "Europe/Rome")           return "CET-1CEST,M3.5.0,M10.5.0/3";
+    if (iana == "Europe/Stockholm")      return "CET-1CEST,M3.5.0,M10.5.0/3";
+    if (iana == "Europe/Vienna")         return "CET-1CEST,M3.5.0,M10.5.0/3";
+    if (iana == "Europe/Warsaw")         return "CET-1CEST,M3.5.0,M10.5.0/3";
+    if (iana == "Europe/Zurich")         return "CET-1CEST,M3.5.0,M10.5.0/3";
+    if (iana == "Pacific/Auckland")      return "NZST-12NZDT,M9.5.0,M4.1.0/3";
+    if (iana == "Pacific/Fiji")          return "<+12>-12";
+    if (iana == "Pacific/Guam")          return "ChST-10";
+    if (iana == "Pacific/Honolulu")      return "HST10";
+    return "UTC0"; // fallback
+}
+
+static void applyTimezone(const String& iana) {
+    String posix = ianaToPositix(iana);
+    setenv("TZ", posix.c_str(), 1);
+    tzset();
+    Serial.printf("[TZ] %s \u2192 %s\n", iana.c_str(), posix.c_str());
+}
+
+// Sync NTP and apply timezone. configTime() internally resets TZ to UTC0,
+// so applyTimezone() must always run after the sync wait.
+// Returns true if time was obtained from NTP, false on timeout/no-wifi.
+static bool syncNTP(int maxAttempts = 20) {
+    if (WiFi.status() == WL_CONNECTED) {
+        configTime(0, 0, NTP_SERVER);
+        struct tm t;
+        int attempts = 0;
+        while (!getLocalTime(&t) && attempts < maxAttempts) {
+            delay(500);
+            attempts++;
+        }
+        applyTimezone(SystemSettings.timezoneIANA);
+        if (attempts < maxAttempts) {
+            getLocalTime(&t);
+            char buf[32];
+            strftime(buf, sizeof(buf), "%Y-%m-%d %H:%M:%S", &t);
+            Serial.printf("[NTP] Synced: %s\n", buf);
+            return true;
+        }
+        Serial.println("[NTP] Sync timeout");
+        return false;
+    }
+    applyTimezone(SystemSettings.timezoneIANA); // no WiFi — still apply stored TZ
+    Serial.println("[NTP] Skipped (no WiFi)");
+    return false;
+}
+
+// ─── Called by AdvancedMenu after returning to clock mode ──────────────────
+void resyncAfterMenuExit() {
+  Serial.println("[RESYNC] Re-syncing after Advanced Menu exit");
+
+  // Reconnect WiFi if credentials may have changed
+  if (WiFi.status() != WL_CONNECTED && SystemSettings.wifiSSID.length() > 0) {
+    Serial.printf("[RESYNC] Reconnecting WiFi to %s\n", SystemSettings.wifiSSID.c_str());
+    WiFi.mode(WIFI_STA);
+    WiFi.begin(SystemSettings.wifiSSID.c_str(), SystemSettings.wifiPassword.c_str());
+    unsigned long timeout = millis() + 15000UL;
+    while (WiFi.status() != WL_CONNECTED && millis() < timeout) {
+      delay(250);
+    }
+    if (WiFi.status() == WL_CONNECTED) {
+      Serial.printf("[RESYNC] WiFi reconnected, IP: %s\n", WiFi.localIP().toString().c_str());
+    } else {
+      Serial.println("[RESYNC] WiFi reconnect failed");
+    }
+  }
+
+  // Update timezone and sync NTP
+  syncNTP(30);
+
+  // Re-sync calendars
+  CalManager.syncCalendar();
+
+  Serial.println("[RESYNC] Complete");
+}
+
 void handleMinuteTasks() {
   Serial.println("\n--- MINUTE TASK: Starting ---");
-  struct tm timeinfo;
-  if(!getLocalTime(&timeinfo)){
-      Serial.println("MINUTE TASK: ERROR - Failed to obtain time");
-      return;
-  }
   
-  Serial.printf("MINUTE TASK: Current time %02d:%02d\n", timeinfo.tm_hour, timeinfo.tm_min);
+  struct tm minuteTm;
+  if (!getLocalTime(&minuteTm)) {
+    Serial.println("MINUTE TASK: Failed to get local time");
+    return;
+  }
+  uint8_t curHour = minuteTm.tm_hour;
+  uint8_t curMin  = minuteTm.tm_min;
+  Serial.printf("MINUTE TASK: Current time %02d:%02d\n", curHour, curMin);
 
   // Calculate sync intervals in minutes
   int ntpSyncMinutes = SystemSettings.ntpSyncInterval / 60;
   int calSyncMinutes = SystemSettings.calSyncInterval / 60;
   
   // Determine current minute of the day for interval checking
-  int currentMinuteOfDay = timeinfo.tm_hour * 60 + timeinfo.tm_min;
+  int currentMinuteOfDay = curHour * 60 + curMin;
   
   bool shouldSyncNtp = (ntpSyncMinutes > 0) && (currentMinuteOfDay % ntpSyncMinutes == 0);
   bool shouldSyncCal = (calSyncMinutes > 0) && (currentMinuteOfDay % calSyncMinutes == 0);
@@ -127,7 +269,7 @@ void handleMinuteTasks() {
       
       if (shouldSyncNtp && WiFi.status() == WL_CONNECTED) {
           Serial.println("Syncing NTP...");
-          configTime(SystemSettings.gmtOffsetSec, SystemSettings.dstOffsetSec, ntpServer);
+          syncNTP();
       }
       
       if (shouldSyncCal) {
@@ -140,8 +282,9 @@ void handleMinuteTasks() {
       Display.displayPartialUpdate();
   }
 
-  if (SystemSettings.alarmEnabled && timeinfo.tm_hour == SystemSettings.alarmHour && timeinfo.tm_min == SystemSettings.alarmMinute) {
-       Serial.println("MINUTE TASK: Alarm Triggered (Audio Disabled)");
+  if (SystemSettings.alarmEnabled && curHour == SystemSettings.alarmHour && curMin == SystemSettings.alarmMinute) {
+      Serial.println("MINUTE TASK: Alarm Triggered");
+      Buzzer.playTune(SystemSettings.alarmTune);
   }
 
   // Check meeting reminders
@@ -170,46 +313,30 @@ void runMenuMode() {
     }
     delay(BTN_DEBOUNCE_MS);
 
-    Serial.printf("[MENU] GPIO levels after release-wait — UP=%d  DOWN=%d  CENTER=%d\n",
-        digitalRead(BTN_UP_PIN), digitalRead(BTN_DOWN_PIN), digitalRead(BTN_CENTER_PIN));
-
     unsigned long menuStart   = millis();
     const unsigned long MENU_TIMEOUT_MS = 30000UL;
 
-    // Seed edge-detect state from actual current levels
     bool lastUp     = (bool)digitalRead(BTN_UP_PIN);
     bool lastDown   = (bool)digitalRead(BTN_DOWN_PIN);
     bool lastCenter = (bool)digitalRead(BTN_CENTER_PIN);
-    Serial.printf("[MENU] Seeded last states — lastUp=%d  lastDown=%d  lastCenter=%d\n",
-        lastUp, lastDown, lastCenter);
     Serial.println("[MENU] Inner loop running — timeout 30 s");
 
     while (millis() - menuStart < MENU_TIMEOUT_MS) {
-        WebUI.handleClient();
-
         bool curUp     = (bool)digitalRead(BTN_UP_PIN);
         bool curDown   = (bool)digitalRead(BTN_DOWN_PIN);
         bool curCenter = (bool)digitalRead(BTN_CENTER_PIN);
 
         if (!curUp && lastUp) {
-            Serial.printf("[MENU] UP edge — selected %d -> ", selected);
             if (selected > 0) {
                 selected--;
                 Display.showMenuScreen(selected, false);
-                Serial.printf("%d\n", selected);
-            } else {
-                Serial.println("(already at top)");
             }
             menuStart = millis();
         }
         if (!curDown && lastDown) {
-            Serial.printf("[MENU] DOWN edge — selected %d -> ", selected);
             if (selected < 3) {
                 selected++;
                 Display.showMenuScreen(selected, false);
-                Serial.printf("%d\n", selected);
-            } else {
-                Serial.println("(already at bottom)");
             }
             menuStart = millis();
         }
@@ -222,90 +349,37 @@ void runMenuMode() {
                 // Restart
                 ESP.restart();
             } else if (selected == 2) {
-                Serial.println("[MENU] Showing IP screen");
-                // Advanced options — first show the device's current dynamic IP
-                // with a QR code so the user can connect while still on WiFi.
-                // CENTER confirms → enter config portal (AP at 192.168.4.1).
-                // UP or DOWN goes back to the menu without entering config mode.
-                Display.showIPScreen(WiFi.localIP().toString());
-
-                Serial.printf("[MENU] IP screen — GPIO before release-wait: UP=%d  DOWN=%d  CENTER=%d\n",
-                    digitalRead(BTN_UP_PIN), digitalRead(BTN_DOWN_PIN), digitalRead(BTN_CENTER_PIN));
-
-                // Same bounded release-wait before the IP-screen inner loop.
-                unsigned long releaseDeadline2 = millis() + 500UL;
-                while (millis() < releaseDeadline2) {
-                    if (digitalRead(BTN_CENTER_PIN) == HIGH &&
-                        digitalRead(BTN_DOWN_PIN)   == HIGH) break;
-                    delay(10);
-                }
-                delay(BTN_DEBOUNCE_MS);
-
-                // Seed edge-detect state from actual current levels
-                bool lastC2 = (bool)digitalRead(BTN_CENTER_PIN);
-                bool lastU2 = (bool)digitalRead(BTN_UP_PIN);
-                bool lastD2 = (bool)digitalRead(BTN_DOWN_PIN);
-                Serial.printf("[MENU] IP screen — seeded: lastC2=%d  lastU2=%d  lastD2=%d\n",
-                    lastC2, lastU2, lastD2);
-                unsigned long ipScreenStart = millis();
-                bool goConfig = false;
-                while (millis() - ipScreenStart < 30000UL) {
-                    WebUI.handleClient();
-                    bool cC = (bool)digitalRead(BTN_CENTER_PIN);
-                    bool cU = (bool)digitalRead(BTN_UP_PIN);
-                    bool cD = (bool)digitalRead(BTN_DOWN_PIN);
-                    if (!cC && lastC2) {
-                        Serial.println("[MENU] IP screen — CENTER: entering config portal");
-                        goConfig = true; break;
-                    }
-                    if ((!cU && lastU2) || (!cD && lastD2)) {
-                        Serial.println("[MENU] IP screen — UP/DOWN: returning to menu");
-                        // Go back to menu — full refresh since we came from IP screen
-                        Display.showMenuScreen(selected, true);
-                        menuStart = millis();
-                        lastC2 = cC; lastU2 = cU; lastD2 = cD;
-                        goto continueMenu;
-                    }
-                    lastC2 = cC; lastU2 = cU; lastD2 = cD;
-                    delay(BTN_DEBOUNCE_MS);
-                }
-                if (goConfig) {
-                    ConfigMode.runConfigMode(); // never returns — reboots on exit
-                    ESP.restart();              // safety net
-                } else {
-                    Serial.println("[MENU] IP screen — timed out, returning to menu");
-                    // Timed out on IP screen — restore menu with full refresh
-                    Display.showMenuScreen(selected, true);
-                    menuStart = millis();
-                    goto continueMenu;
-                }
+                // Advanced Menu — hand off to AdvancedMenu FreeRTOS task
+                Serial.println("[MENU] Entering Advanced Menu");
+                bool staConnected = (WiFi.status() == WL_CONNECTED);
+                AdvancedMenu.enterFromClockTask(staConnected);
+                // When we return here, the clock task has been resumed
+                // and resyncAfterMenuExit() has already been called by AdvancedMenu
+                Serial.println("[MENU] Returned from Advanced Menu");
+                Display.eventScrollOffset = 0;
+                Display.displayFullUpdate();
+                return;
             } else if (selected == 3) {
-                // Reset device — wipe WiFi credentials and all app settings,
-                // then reboot into the first-run config flow
+                // Factory Reset — wipe all settings and reboot
                 Serial.println("[MENU] FACTORY RESET triggered.");
                 Display.showMessage("Factory Reset", "Clearing settings...", "Please wait");
-                WiFiManager wm;
-                wm.resetSettings();          // erase WiFi credentials from NVS
-                SystemSettings.clearAll();   // erase app settings (calendars, alarm, etc.)
+                SystemSettings.clearAll();   // erase all app settings + WiFi creds from NVS
                 delay(1500);
                 ESP.restart();
             }
             Serial.println("[MENU] Action done — exiting menu mode");
             return;
         }
-        continueMenu:;
 
         lastUp     = curUp;
         lastDown   = curDown;
         lastCenter = curCenter;
 
-        // Heartbeat every 5 s so we can confirm the inner loop is actually running
+        // Heartbeat every 5 s
         static unsigned long lastMenuHb = 0;
         if (millis() - lastMenuHb > 5000) {
-            Serial.printf("[MENU] alive — selected=%d  remaining=%lus  GPIO UP=%d DOWN=%d CTR=%d\n",
-                selected,
-                (MENU_TIMEOUT_MS - (millis() - menuStart)) / 1000UL,
-                curUp, curDown, curCenter);
+            Serial.printf("[MENU] alive — selected=%d  remaining=%lus\n",
+                selected, (MENU_TIMEOUT_MS - (millis() - menuStart)) / 1000UL);
             lastMenuHb = millis();
         }
 
@@ -322,7 +396,10 @@ void setup(void) {
   Serial.begin(115200);
   delay(1000);
   Serial.println("\n=== Smart Clock Starting ===");
-  
+
+  // Capture the Arduino loopTask handle so AdvancedMenu can suspend/resume it
+  clockTaskHandle = xTaskGetCurrentTaskHandle();
+
   // 1. Init Settings (Preferences)
   SystemSettings.begin();
   
@@ -333,103 +410,96 @@ void setup(void) {
   pinMode(BTN_UP_PIN,     INPUT_PULLUP);
   pinMode(BTN_DOWN_PIN,   INPUT_PULLUP);
   pinMode(BTN_CENTER_PIN, INPUT_PULLUP);
-
-  // 4. Init Config Button early (before display to catch button during boot)
-  ConfigMode.initButton();
   
   // 4. Init Display
   Display.init();
-  
-  // 5. Check if we should enter config mode
-  // (device not configured yet OR config button held)
-  if (ConfigMode.shouldEnterConfigMode()) {
-    // This function will not return - it runs the config portal
-    // and reboots when configuration is complete
-    ConfigMode.runConfigMode();
+
+  // 5. Init Calendar Manager (memory allocation must happen before any sync)
+  CalManager.init();
+
+  // 6. First-boot check: no WiFi credentials → enter Advanced Menu and loop until saved
+  if (SystemSettings.wifiSSID.length() == 0) {
+    Serial.println("No WiFi credentials — entering Advanced Menu for first-time setup");
+    AdvancedMenu.createTask();
+    do {
+      Display.showConfigModeScreen();
+      AdvancedMenu.enterFromClockTask(false);
+      // If user timed out / exited without saving, loop back and re-enter
+      if (SystemSettings.wifiSSID.length() == 0) {
+        Serial.println("[setup] No credentials saved yet — re-entering Advanced Menu");
+      }
+    } while (SystemSettings.wifiSSID.length() == 0);
+    Serial.println("[setup] Credentials saved — continuing boot");
   }
   
   // === Normal Boot Continues ===
   Display.showBootScreen();
   
-  // 6. Init Calendar Manager (Memory Allocation)
-  CalManager.init();
+  // (CalManager already initialized above)
   
-  // 7. WiFi Setup (using saved credentials)
-  Display.updateBootStatus("Connecting WiFi...");
-  WiFiManager wm;
-  wm.setConfigPortalTimeout(180);
-  
-  wm.setAPCallback([](WiFiManager *myWiFiManager) {
-    Serial.println("=== Config Portal ===");
-    Display.showMessage("WiFi Setup", "Connect to 'Clock_AP'", "");
-  });
-  
-  Serial.println("Connecting WiFi...");
-  if(!wm.autoConnect("Clock_AP")) {
-    Serial.println("WiFi failed!");
-    Display.updateBootStatus("WiFi Connection Failed");
-    delay(5000); // Give time to read message
-    ESP.restart();
-  }
-  
-  Serial.println("WiFi connected!");
-  Display.updateBootStatus("WiFi Connected");
-
-  // 8. Start Web Server
-  Display.updateBootStatus("Starting Web Server...");
-  WebUI.begin();
-  Serial.println("Web Server started");
-
-  // 9. Initial Time Sync (use settings for timezone)
-  Serial.println("Syncing time...");
-  Display.updateBootStatus("Syncing Time...");
-  configTime(SystemSettings.gmtOffsetSec, SystemSettings.dstOffsetSec, ntpServer);
-  
-  struct tm timeinfo;
-  int attempts = 0;
-  while(!getLocalTime(&timeinfo) && attempts < 20) {
-    delay(500);
-    attempts++;
-  }
-  
-  if(attempts < 20) {
-    Serial.println("Time synced!");
-    Display.updateBootStatus("Time Synced");
-    
-    bool hasCalendar = (SystemSettings.calendarURLs[0].length() > 0 || 
-                        SystemSettings.calendarURLs[1].length() > 0 || 
-                        SystemSettings.calendarURLs[2].length() > 0);
-    
-    if (!hasCalendar) {
-        Serial.println("No calendars configured!");
-        Display.showMessage("No Calendar Configured", "Connect to Web Interface", WiFi.localIP().toString());
-        
-        while(true) {
-            WebUI.handleClient();
-            delay(10);
-        }
-    }
-
-    CalManager.syncCalendar(true); // Show progress on boot
-    Display.displayFullUpdate();
-    
+  // 7. WiFi Setup (connect if not already connected from resyncAfterMenuExit)
+  if (WiFi.status() == WL_CONNECTED) {
+    Serial.printf("WiFi already connected (IP: %s)\n", WiFi.localIP().toString().c_str());
+    Display.updateBootStatus("WiFi Connected");
   } else {
-    Serial.println("Time sync failed!");
-    Display.updateBootStatus("Time Sync Failed!");
+    Display.updateBootStatus("Connecting WiFi...");
+    Serial.printf("Connecting to WiFi SSID: %s\n", SystemSettings.wifiSSID.c_str());
+    WiFi.mode(WIFI_STA);
+    WiFi.begin(SystemSettings.wifiSSID.c_str(), SystemSettings.wifiPassword.c_str());
+
+    unsigned long wifiTimeout = millis() + 15000UL;
+    while (WiFi.status() != WL_CONNECTED && millis() < wifiTimeout) {
+      delay(500);
+      Serial.print(".");
+    }
+    Serial.println();
+
+    if (WiFi.status() == WL_CONNECTED) {
+      Serial.printf("WiFi connected! IP: %s\n", WiFi.localIP().toString().c_str());
+      Display.updateBootStatus("WiFi Connected");
+    } else {
+      Serial.println("WiFi connection failed — continuing without network");
+      Display.updateBootStatus("WiFi Failed - Offline Mode");
+    }
   }
+
+  // 8. Time setup: sync NTP then apply timezone
+  Display.updateBootStatus("Syncing Time...");
+  if (syncNTP(20)) {
+    Display.updateBootStatus("Time Synced");
+  } else if (WiFi.status() == WL_CONNECTED) {
+    Display.updateBootStatus("Time Sync Failed");
+  }
+
+  // 9. Ensure AdvancedMenu task exists (createTask() is idempotent)
+  AdvancedMenu.createTask();
+
+  // 10. Initial calendar sync
+  bool hasCalendar = (SystemSettings.calendarURLs[0].length() > 0 || 
+                      SystemSettings.calendarURLs[1].length() > 0 || 
+                      SystemSettings.calendarURLs[2].length() > 0);
+  
+  if (hasCalendar && WiFi.status() == WL_CONNECTED) {
+    Display.updateBootStatus("Syncing Calendars...");
+    CalManager.syncCalendar(true); // Show progress on boot
+  } else if (!hasCalendar) {
+    Serial.println("No calendars configured");
+  }
+
+  Display.displayFullUpdate();
 }
 
 void loop() {
   static int previousMinute = -1;
-  WebUI.handleClient();
-  
-  struct tm timeinfo;
-  if(getLocalTime(&timeinfo)) {
-      if (timeinfo.tm_min != previousMinute) {
-          previousMinute = timeinfo.tm_min;
-          handleMinuteTasks();
-      }
+
+  struct tm loopTm;
+  if (getLocalTime(&loopTm)) {
+    if (loopTm.tm_min != previousMinute) {
+      previousMinute = loopTm.tm_min;
+      handleMinuteTasks();
+    }
   }
+
   // ── Navigation button polling (edge-detect, active-LOW) ──────────────────
   static bool lastBtnUp     = HIGH;
   static bool lastBtnDown   = HIGH;
@@ -439,24 +509,10 @@ void loop() {
   bool curBtnDown   = (bool)digitalRead(BTN_DOWN_PIN);
   bool curBtnCenter = (bool)digitalRead(BTN_CENTER_PIN);
 
-  // Print raw GPIO states every 3 seconds so we can see baseline levels
-  static unsigned long lastBtnDebug = 0;
-  if (millis() - lastBtnDebug > 3000) {
-      Serial.printf("[BTN] raw levels  UP(GPIO%d)=%d  DOWN(GPIO%d)=%d  CENTER(GPIO%d)=%d\n",
-          BTN_UP_PIN,     curBtnUp,
-          BTN_DOWN_PIN,   curBtnDown,
-          BTN_CENTER_PIN, curBtnCenter);
-      lastBtnDebug = millis();
-  }
-
   if (!curBtnUp && lastBtnUp) {
-      Serial.printf("[BTN] UP pressed  — offset before: %d\n", Display.eventScrollOffset);
       if (Display.eventScrollOffset > 0) {
           Display.eventScrollOffset--;
           Display.displayEventsUpdate();
-          Serial.printf("[BTN] UP applied  — offset now:   %d\n", Display.eventScrollOffset);
-      } else {
-          Serial.println("[BTN] UP ignored  — already at top");
       }
   }
   if (!curBtnDown && lastBtnDown) {
@@ -465,14 +521,9 @@ void loop() {
       for (int i = 0; i < CalManager.eventCount; i++) {
           if (CalManager.events[i].startTimestamp >= (bnow - 900)) validCount++;
       }
-      Serial.printf("[BTN] DOWN pressed — offset: %d  validCount: %d\n",
-          Display.eventScrollOffset, validCount);
       if (Display.eventScrollOffset + 8 < validCount) {
           Display.eventScrollOffset++;
           Display.displayEventsUpdate();
-          Serial.printf("[BTN] DOWN applied — offset now: %d\n", Display.eventScrollOffset);
-      } else {
-          Serial.println("[BTN] DOWN ignored — already at bottom");
       }
   }
   if (!curBtnCenter && lastBtnCenter) {

@@ -3,15 +3,16 @@
 
 #include <Arduino.h>
 
-// Time settings
-extern const char* ntpServer;
-extern const long gmtOffset_sec;
-extern const int daylightOffset_sec;
+// NTP server
+#define NTP_SERVER "pool.ntp.org"
 
 // Config Mode Settings
 #define CONFIG_MODE_SSID "JK_SMART_CLOCK"
 #define CONFIG_BUTTON_PIN 0          // GPIO 0 - Boot button on most ESP32 boards
 #define CONFIG_BUTTON_HOLD_MS 3000   // Hold for 3 seconds to enter config mode
+
+// Advanced Menu auto-exit timeout (ms) — exit after no AP clients for this long
+#define ADVANCED_MENU_TIMEOUT_MS 300000
 
 // Sync Interval Options (in seconds)
 #define SYNC_INTERVAL_30MIN 1800
@@ -23,9 +24,8 @@ extern const int daylightOffset_sec;
 #define DEFAULT_NTP_SYNC_INTERVAL  SYNC_INTERVAL_30MIN
 #define DEFAULT_CAL_SYNC_INTERVAL  SYNC_INTERVAL_30MIN
 
-// Default timezone (CET)
-#define DEFAULT_GMT_OFFSET_SEC     3600
-#define DEFAULT_DST_OFFSET_SEC     0
+// Default timezone (IANA)
+#define DEFAULT_TIMEZONE_IANA "Europe/Amsterdam"
 
 // Buzzer
 #define BUZZER_PIN 32

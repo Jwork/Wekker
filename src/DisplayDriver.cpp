@@ -99,14 +99,11 @@ void DisplayDriver::updateBootStatus(String text) {
 
 void DisplayDriver::displayFullUpdate() {
     Serial.println("Performing full display update...");
-    struct tm timeinfo;
-    if(!getLocalTime(&timeinfo)){
-        Serial.println("Failed to get time for full update.");
-        return;
-    }
-    
     time_t now;
     time(&now);
+    struct tm timeinfo;
+    gmtime_r(&now, &timeinfo);  // falls back to epoch 0 (00:00) if not yet synced
+    localtime_r(&now, &timeinfo);
 
     epd.setFullWindow();
     epd.fillScreen(GxEPD_WHITE);
@@ -118,10 +115,10 @@ void DisplayDriver::displayFullUpdate() {
 }
 
 void DisplayDriver::displayPartialUpdate() {
+    time_t now;
+    time(&now);
     struct tm timeinfo;
-    if(!getLocalTime(&timeinfo)){
-        return;
-    }
+    localtime_r(&now, &timeinfo);
 
     if (timeinfo.tm_min == this->previousMinute) {
         return; // No change
@@ -481,12 +478,12 @@ void DisplayDriver::showIPScreen(String ip) {
     epd.setCursor((epd.width() - tbw) / 2, qrY + qrDim + 65);
     epd.print(hint1);
 
-    const char* hint2 = "CENTER = enter config portal";
+    const char* hint2 = "Web portal is now active";
     epd.getTextBounds(hint2, 0, 0, &tbx, &tby, &tbw, &tbh);
     epd.setCursor((epd.width() - tbw) / 2, qrY + qrDim + 88);
     epd.print(hint2);
 
-    const char* hint3 = "UP/DOWN = go back to menu";
+    const char* hint3 = "Auto-exits after 5 min idle";
     epd.getTextBounds(hint3, 0, 0, &tbx, &tby, &tbw, &tbh);
     epd.setCursor((epd.width() - tbw) / 2, qrY + qrDim + 111);
     epd.print(hint3);
