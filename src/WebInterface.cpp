@@ -78,7 +78,7 @@ void WebInterface::handleRoot() {
       html += ">" + String(BUZZER_TUNE_NAMES[t]) + "</option>";
     }
     html += "</select>";
-    html += "<button type='button' class='btn-preview' onclick=\"preview(this,'[name=rem_tune" + String(i + 1) + "]')\">&\#9835; Preview</button>";
+    html += "<button type='button' class='btn-preview' onclick=\"preview(this,'[name=rem_tune" + String(i + 1) + "]')\">&#9835; Preview</button>";
     html += "</div>";
   }
   html += "</div>";

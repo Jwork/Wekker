@@ -2,6 +2,7 @@
 #include "Settings.h"
 #include "Config.h"
 #include "DisplayDriver.h"
+#include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
 #include <new>
@@ -236,7 +237,7 @@ bool CalendarManager::fetchICalFeed(const String& url, const String& fallbackNam
             calName = payload.substring(calNameIdx + 13, calNameEnd);
             calName.trim();
             calName.replace("\n", " ");
-            calName.replace("\,", ",");
+            calName.replace("\\,", ",");
           }
         }
       }
@@ -263,7 +264,7 @@ bool CalendarManager::fetchICalFeed(const String& url, const String& fallbackNam
             summary = eventBlock.substring(summaryIdx + 8, summaryEnd);
             summary.trim();
             summary.replace("\n", " ");
-            summary.replace("\,", ",");
+            summary.replace("\\,", ",");
           }
         }
         
